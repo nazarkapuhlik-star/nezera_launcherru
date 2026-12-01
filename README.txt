@@ -1,2 +1,0 @@
-RU: Раньше тут был устаревший гайд, но в новой версии я добавил батник install_nereza, который установит всё что нужно. Если ты американец, то первая опция на скачивание всего подписана Install All.
-ENG: There used to be an outdated guide here, but in the new version, I’ve added an `install_nereza` batch file that will install everything you need. If you’re American, the first option for downloading everything is labeled "Install All."
