@@ -20,7 +20,7 @@
       background: #1b1f24;
       border-bottom: 1px solid #2d333b;
       display: flex;
-      gap: 10px;
+      gap: 8px;
       align-items: center;
       flex-wrap: wrap;
     }
@@ -36,7 +36,7 @@
       border: 1px solid #2d333b;
       padding: 4px 8px;
       border-radius: 6px;
-      max-width: 320px;
+      max-width: 280px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -49,6 +49,15 @@
       padding: 4px 8px;
       border-radius: 6px;
       white-space: nowrap;
+    }
+    select.header-select {
+      background: #0d1117;
+      color: #e6edf3;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 12.5px;
+      cursor: pointer;
     }
     .warning-banner {
       padding: 8px 16px;
@@ -71,8 +80,8 @@
       color: #fff;
       border: none;
       border-radius: 6px;
-      padding: 8px 14px;
-      font-size: 14px;
+      padding: 7px 12px;
+      font-size: 13px;
       cursor: pointer;
       text-decoration: none;
     }
@@ -197,7 +206,13 @@
     }
 
     if (!isPureGoogleChrome()) {
-      document.body.innerHTML = `
+      const en = (navigator.language || "").toLowerCase().startsWith("en");
+      document.body.innerHTML = en ? `
+        <div class="chrome-block">
+          <h2>Google Chrome Required</h2>
+          <p>The Nereza interface only runs in <strong>Google Chrome</strong>. Open <code>http://127.0.0.1:8000/</code> in Google Chrome.</p>
+        </div>
+      ` : `
         <div class="chrome-block">
           <h2>Требуется Google Chrome</h2>
           <p>Интерфейс Nereza работает только в <strong>Google Chrome</strong>. Откройте <code>http://127.0.0.1:8000/</code> в Google Chrome.</p>
@@ -210,8 +225,19 @@
   <header>
     <h1>Nereza</h1>
     <div class="model-badge" id="modelBadge">dzgg/Qwen3.5-Uncensored-HauhauCS-Aggressive:4b</div>
-    <div class="memory-badge" id="memoryBadge" title="Сжатая долгосрочная память">Память: 0 симв. (0/5)</div>
-    <a class="nav-btn secondary" href="/settings.html" target="_blank">Настройки</a>
+    <div class="memory-badge" id="memoryBadge">Память: 0 симв. (0/5)</div>
+    <select class="header-select" id="quickPresetSelect" title="Пресет промпта">
+      <option value="empty">Пустой</option>
+      <option value="companion">Собеседник</option>
+      <option value="assistant" selected>Ассистент</option>
+      <option value="coder">Кодер</option>
+      <option value="custom">Свой</option>
+    </select>
+    <select class="header-select" id="quickLangSelect" title="Язык интерфейса">
+      <option value="ru" selected>RU</option>
+      <option value="en">EN</option>
+    </select>
+    <a class="nav-btn secondary" id="settingsLink" href="/settings.html" target="_blank">Настройки</a>
     <button class="active-toggle" id="localVoiceBtn" type="button">Локальные STT/Piper: Вкл</button>
     <button class="mode-btn" id="modeBtn" type="button">Режим: По кнопке (1 фраза)</button>
     <button class="secondary" id="autoSpeakBtn" type="button">Автоозвучка: Выкл</button>
@@ -221,18 +247,13 @@
     <button class="secondary" id="clearBtn" type="button">Очистить чат</button>
   </header>
 
-  <div class="warning-banner">
-    Внимание: поддерживается только Google Chrome. Для голоса и озвучки нужны исправный микрофон и динамики (с разрешением в браузере), установленные Python-библиотеки (av==18.1.0, faster-whisper, piper-tts, sounddevice, soundfile, numpy, beautifulsoup4), скачанный мужской голос Piper (ru_RU-dmitri-medium) и запущенный локальный ИИ (Ollama с моделью). Для анализа изображений модель в Ollama должна поддерживать зрение.
-  </div>
-
-  <div class="info-banner">
-    Nereza — локальный технический клиент. Память автоматически сжимается каждые 5 запросов в <code>memory.json</code>. Картинку можно выбрать кнопкой «Фото», перетащить или вставить через <code>Ctrl+V</code>.
-  </div>
+  <div class="warning-banner" id="warningBanner"></div>
+  <div class="info-banner" id="infoBanner"></div>
 
   <div id="chat"></div>
 
   <div class="attach-bar" id="attachBar">
-    <img class="attach-thumb" id="attachThumb" alt="Превью" />
+    <img class="attach-thumb" id="attachThumb" alt="Preview" />
     <span id="attachName">Изображение выбрано</span>
     <button class="remove-img-btn" id="removeImgBtn" type="button">Убрать фото</button>
   </div>
@@ -241,7 +262,7 @@
 
   <footer>
     <input id="fileInput" type="file" accept="image/*" style="display:none" />
-    <textarea id="input" placeholder="Опиши задачу, вставь ошибку, прикрепи/вставь картинку (Ctrl+V), напиши /search запрос или продиктуй голосом (Ctrl+Enter для отправки)..."></textarea>
+    <textarea id="input"></textarea>
     <div class="actions">
       <button class="secondary" id="attachBtn" type="button">Фото</button>
       <button class="secondary" id="micBtn" type="button">Запись</button>
@@ -251,10 +272,165 @@
   </footer>
 
   <script>
+    const I18N = {
+      ru: {
+        pageTitle: "Nereza",
+        settingsLink: "Настройки",
+        voiceOn: "Локальные STT/Piper: Вкл",
+        voiceOff: "Локальные STT/Piper: Выкл",
+        autoSpeakOn: "Автоозвучка: Вкл",
+        autoSpeakOff: "Автоозвучка: Выкл",
+        speakBtn: "Озвучить ответ",
+        stopSpeakBtn: "Стоп голос",
+        copyBtn: "Копировать ответ",
+        clearBtn: "Очистить чат",
+        attachBtn: "Фото",
+        removeImgBtn: "Убрать фото",
+        searchBtn: "Поиск в сети",
+        sendBtn: "Спросить",
+        modePush: "Режим: По кнопке (1 фраза)",
+        modeContinuous: "Режим: Постоянный голос",
+        modeText: "Режим: Текстовый",
+        pushIdle: "Запись (1 фраза)",
+        pushRecording: "Стоп и отправить",
+        contIdle: "Старт потока",
+        contRecording: "Остановить поток",
+        warningBanner: "Внимание: поддерживается только Google Chrome. Для голоса и озвучки нужны исправный микрофон и динамики (с разрешением в браузере), установленные Python-библиотеки (av==18.1.0, faster-whisper, piper-tts, sounddevice, soundfile, numpy, beautifulsoup4), скачанный голос Piper (ru_RU-dmitri-medium) и запущенный локальный ИИ (Ollama с моделью). Для анализа изображений модель в Ollama должна поддерживать зрение.",
+        infoBanner: "Nereza — локальный технический клиент. Память сжимается каждые N запросов в memory.json. Картинку можно выбрать кнопкой «Фото», перетащить или вставить через Ctrl+V.",
+        placeholder: "Опиши задачу, вставь ошибку, прикрепи/вставь картинку (Ctrl+V), напиши /search запрос или продиктуй голосом (Ctrl+Enter для отправки)...",
+        userAuthor: "Вы",
+        aiAuthor: "ИИ",
+        defaultImagePrompt: "Опиши и проанализируй это изображение.",
+        defaultSearchFallback: "Поиск в сети по прошлому запросу",
+        imageSelected: "Изображение выбрано",
+        imageAlt: "Прикреплённое изображение",
+        presetLabels: {
+          empty: "Промпт: Пустой",
+          companion: "Промпт: Собеседник",
+          assistant: "Промпт: Ассистент",
+          coder: "Промпт: Кодер",
+          custom: "Промпт: Свой"
+        },
+        statusReady: "готов",
+        statusSearching: "ищу в сети и формирую ответ...",
+        statusGenerating: "генерирует ответ...",
+        statusError: "ошибка",
+        statusConnError: "Ошибка связи с локальным сервером: ",
+        statusSttListening: "распознаю речь...",
+        statusSttErr: "ошибка STT: ",
+        statusSttNoSpeech: "речь не распознана",
+        statusSttRecognized: "речь распознана",
+        statusAudioSendErr: "ошибка отправки аудио: ",
+        statusVoiceDisabled: "локальные STT и Piper TTS выключены",
+        statusEnableLocalVoice: "включите «Локальные STT/Piper: Вкл»",
+        statusPushPrompt: "запись 1 фразы... нажмите «Стоп и отправить»",
+        statusMicDenied: "нет доступа к микрофону: ",
+        statusContListening: (ms) => `постоянный голос: слушаю (${ms} мс)...`,
+        statusContStopped: "постоянный голос остановлен",
+        statusModeSelected: (label) => "выбран " + label.toLowerCase(),
+        statusTtsStopped: "озвучка остановлена",
+        statusTtsStopErr: "ошибка остановки озвучки: ",
+        statusTtsNoReply: "нет ответа для озвучки",
+        statusTtsAuto: "автоозвучка (Piper TTS)...",
+        statusTtsManual: "озвучиваю (Piper TTS)...",
+        statusTtsErr: "ошибка Piper TTS: ",
+        statusTtsReqErr: "ошибка запроса Piper TTS: ",
+        statusAutoSpeakOn: "автоозвучка включена",
+        statusAutoSpeakOff: "автоозвучка выключена",
+        statusLocalVoiceOn: "включены локальные STT и Piper TTS",
+        statusLocalVoiceOff: "локальные STT и Piper TTS выключены",
+        statusChatCleared: "окно чата очищено (долгосрочная память сохранена)",
+        statusCopied: "ответ скопирован в буфер",
+        statusBadImage: "выберите корректный файл изображения",
+        statusImageTooBig: "файл слишком большой (максимум 6 МБ)",
+        statusImageAttached: "изображение прикреплено",
+        statusPresetChanged: "пресет промпта обновлён",
+        statusLangChanged: "язык переключён на русский",
+        memBadge: (chars, step, every) => `Память: ${chars} симв. (${step}/${every})`,
+        memTitle: (last, turns) => last ? `Последнее сжатие: ${last} | Всего запросов: ${turns}` : `Всего запросов: ${turns}`
+      },
+      en: {
+        pageTitle: "Nereza",
+        settingsLink: "Settings",
+        voiceOn: "Local STT/Piper: On",
+        voiceOff: "Local STT/Piper: Off",
+        autoSpeakOn: "Auto-Speak: On",
+        autoSpeakOff: "Auto-Speak: Off",
+        speakBtn: "Speak Reply",
+        stopSpeakBtn: "Stop Voice",
+        copyBtn: "Copy Reply",
+        clearBtn: "Clear Chat",
+        attachBtn: "Image",
+        removeImgBtn: "Remove Image",
+        searchBtn: "Web Search",
+        sendBtn: "Ask",
+        modePush: "Mode: Push-to-Talk (1 phrase)",
+        modeContinuous: "Mode: Continuous Voice",
+        modeText: "Mode: Text",
+        pushIdle: "Record (1 phrase)",
+        pushRecording: "Stop & Send",
+        contIdle: "Start Stream",
+        contRecording: "Stop Stream",
+        warningBanner: "Notice: only Google Chrome is supported. Voice input/output requires a working mic and speakers (with browser permission), Python packages (av==18.1.0, faster-whisper, piper-tts, sounddevice, soundfile, numpy, beautifulsoup4), a Piper voice model, and a running local Ollama instance. Vision support requires a multimodal model in Ollama.",
+        infoBanner: "Nereza — local technical client. Memory compresses every N turns into memory.json. Attach images via «Image», drag-and-drop, or paste with Ctrl+V.",
+        placeholder: "Describe a task, paste an error, attach/paste an image (Ctrl+V), type /search query, or speak (Ctrl+Enter to send)...",
+        userAuthor: "You",
+        aiAuthor: "AI",
+        defaultImagePrompt: "Describe and analyze this image.",
+        defaultSearchFallback: "Web search for previous query",
+        imageSelected: "Image selected",
+        imageAlt: "Attached image",
+        presetLabels: {
+          empty: "Prompt: Empty",
+          companion: "Prompt: Companion",
+          assistant: "Prompt: Assistant",
+          coder: "Prompt: Coder",
+          custom: "Prompt: Custom"
+        },
+        statusReady: "ready",
+        statusSearching: "searching web and generating reply...",
+        statusGenerating: "generating reply...",
+        statusError: "error",
+        statusConnError: "Local server connection error: ",
+        statusSttListening: "recognizing speech...",
+        statusSttErr: "STT error: ",
+        statusSttNoSpeech: "no speech detected",
+        statusSttRecognized: "speech recognized",
+        statusAudioSendErr: "audio upload error: ",
+        statusVoiceDisabled: "local STT and Piper TTS are disabled",
+        statusEnableLocalVoice: "enable «Local STT/Piper: On»",
+        statusPushPrompt: "recording 1 phrase... click «Stop & Send»",
+        statusMicDenied: "microphone access denied: ",
+        statusContListening: (ms) => `continuous voice: listening (${ms} ms)...`,
+        statusContStopped: "continuous voice stopped",
+        statusModeSelected: (label) => "selected " + label.toLowerCase(),
+        statusTtsStopped: "voice output stopped",
+        statusTtsStopErr: "failed to stop voice output: ",
+        statusTtsNoReply: "no reply to speak",
+        statusTtsAuto: "auto-speaking (Piper TTS)...",
+        statusTtsManual: "speaking (Piper TTS)...",
+        statusTtsErr: "Piper TTS error: ",
+        statusTtsReqErr: "Piper TTS request error: ",
+        statusAutoSpeakOn: "auto-speak enabled",
+        statusAutoSpeakOff: "auto-speak disabled",
+        statusLocalVoiceOn: "local STT and Piper TTS enabled",
+        statusLocalVoiceOff: "local STT and Piper TTS disabled",
+        statusChatCleared: "chat window cleared (long-term memory preserved)",
+        statusCopied: "reply copied to clipboard",
+        statusBadImage: "please choose a valid image file",
+        statusImageTooBig: "file is too large (6 MB max)",
+        statusImageAttached: "image attached",
+        statusPresetChanged: "prompt preset updated",
+        statusLangChanged: "language switched to English",
+        memBadge: (chars, step, every) => `Memory: ${chars} chars (${step}/${every})`,
+        memTitle: (last, turns) => last ? `Last compressed: ${last} | Total turns: ${turns}` : `Total turns: ${turns}`
+      }
+    };
+
     const MODES = [
-      { id: "push", label: "Режим: По кнопке (1 фраза)" },
-      { id: "continuous", label: "Режим: Постоянный голос" },
-      { id: "text", label: "Режим: Текстовый" }
+      { id: "push", ru: "Режим: По кнопке (1 фраза)", en: "Mode: Push-to-Talk (1 phrase)" },
+      { id: "continuous", ru: "Режим: Постоянный голос", en: "Mode: Continuous Voice" },
+      { id: "text", ru: "Режим: Текстовый", en: "Mode: Text" }
     ];
 
     const MIC_CONSTRAINTS = {
@@ -286,11 +462,25 @@
     const statusEl = document.getElementById("status");
     const modelBadge = document.getElementById("modelBadge");
     const memoryBadge = document.getElementById("memoryBadge");
+    const quickPresetSelect = document.getElementById("quickPresetSelect");
+    const quickLangSelect = document.getElementById("quickLangSelect");
+    const settingsLink = document.getElementById("settingsLink");
+    const warningBanner = document.getElementById("warningBanner");
+    const infoBanner = document.getElementById("infoBanner");
 
     let liveCfg = {
+      ui_lang: "ru",
+      prompt_preset: "assistant",
       continuous_chunk_ms: 2400,
       continuous_gap_ms: 120,
       memory_compress_every: 5
+    };
+
+    let lastMemorySnapshot = {
+      summary: "",
+      user_turn_count: 0,
+      last_compressed_at: "",
+      active_history_len: 0
     };
 
     let modeIndex = 0;
@@ -309,12 +499,64 @@
     let isContinuousActive = false;
     let loopTimer = null;
 
+    function t() {
+      return liveCfg.ui_lang === "en" ? I18N.en : I18N.ru;
+    }
+
     function currentMode() {
       return MODES[modeIndex].id;
     }
 
     function setStatus(text) {
-      statusEl.textContent = "Статус: " + text;
+      const prefix = liveCfg.ui_lang === "en" ? "Status: " : "Статус: ";
+      statusEl.textContent = prefix + text;
+    }
+
+    function renderMemoryBadge() {
+      const tr = t();
+      const chars = (lastMemorySnapshot.summary || "").length;
+      const turns = Number(lastMemorySnapshot.user_turn_count || 0);
+      const every = Number(liveCfg.memory_compress_every || 5);
+      const step = turns % every;
+      memoryBadge.textContent = tr.memBadge(chars, step, every);
+      memoryBadge.title = tr.memTitle(lastMemorySnapshot.last_compressed_at, turns);
+    }
+
+    function applyLanguageToUi() {
+      const lang = liveCfg.ui_lang === "en" ? "en" : "ru";
+      document.documentElement.lang = lang;
+      const tr = t();
+
+      document.title = tr.pageTitle;
+      settingsLink.textContent = tr.settingsLink;
+      warningBanner.textContent = tr.warningBanner;
+      infoBanner.textContent = tr.infoBanner;
+      input.placeholder = tr.placeholder;
+      attachBtn.textContent = tr.attachBtn;
+      removeImgBtn.textContent = tr.removeImgBtn;
+      if (!pendingImageDataUrl) attachName.textContent = tr.imageSelected;
+      searchBtn.textContent = tr.searchBtn;
+      sendBtn.textContent = tr.sendBtn;
+      speakBtn.textContent = tr.speakBtn;
+      stopSpeakBtn.textContent = tr.stopSpeakBtn;
+      copyBtn.textContent = tr.copyBtn;
+      clearBtn.textContent = tr.clearBtn;
+
+      quickLangSelect.value = lang;
+      quickPresetSelect.value = liveCfg.prompt_preset || "assistant";
+      const presetMap = tr.presetLabels;
+      for (const opt of quickPresetSelect.options) {
+        if (presetMap[opt.value]) opt.textContent = presetMap[opt.value];
+      }
+
+      document.querySelectorAll(".msg.user .msg-author").forEach((el) => { el.textContent = tr.userAuthor; });
+      document.querySelectorAll(".msg.ai .msg-author").forEach((el) => { el.textContent = tr.aiAuthor; });
+      document.querySelectorAll(".msg-img").forEach((img) => { img.alt = tr.imageAlt; });
+
+      syncLocalVoiceUi();
+      syncAutoSpeakUi();
+      syncUiByMode();
+      renderMemoryBadge();
     }
 
     function clearAttachedImage() {
@@ -326,12 +568,13 @@
     }
 
     function attachImageFile(file) {
+      const tr = t();
       if (!file || !file.type.startsWith("image/")) {
-        setStatus("выберите корректный файл изображения");
+        setStatus(tr.statusBadImage);
         return;
       }
       if (file.size > 6 * 1024 * 1024) {
-        setStatus("файл слишком большой (максимум 6 МБ)");
+        setStatus(tr.statusImageTooBig);
         return;
       }
       const reader = new FileReader();
@@ -342,9 +585,9 @@
         pendingImageDataUrl = dataUrl;
         pendingImageBase64 = dataUrl.slice(commaIdx + 1);
         attachThumb.src = dataUrl;
-        attachName.textContent = file.name || "Вставленное изображение";
+        attachName.textContent = file.name || tr.imageSelected;
         attachBar.classList.add("visible");
-        setStatus("изображение прикреплено");
+        setStatus(tr.statusImageAttached);
       };
       reader.readAsDataURL(file);
     }
@@ -353,15 +596,8 @@
       try {
         const res = await fetch("/api/memory");
         if (!res.ok) return;
-        const mem = await res.json();
-        const chars = (mem.summary || "").length;
-        const turns = Number(mem.user_turn_count || 0);
-        const every = Number(liveCfg.memory_compress_every || 5);
-        const step = turns % every;
-        memoryBadge.textContent = `Память: ${chars} симв. (${step}/${every})`;
-        memoryBadge.title = mem.last_compressed_at
-          ? `Последнее сжатие: ${mem.last_compressed_at} | Всего запросов: ${turns}`
-          : `Всего запросов: ${turns}`;
+        lastMemorySnapshot = await res.json();
+        renderMemoryBadge();
       } catch (_) {}
     }
 
@@ -375,19 +611,39 @@
             modelBadge.textContent = liveCfg.model_name;
             modelBadge.title = liveCfg.model_name;
           }
+          applyLanguageToUi();
         }
       } catch (_) {}
       await refreshMemoryBadge();
     }
 
+    async function patchServerSettings(patch) {
+      try {
+        const res = await fetch("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch)
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.settings) {
+            liveCfg = { ...liveCfg, ...data.settings };
+            applyLanguageToUi();
+          }
+        }
+      } catch (_) {}
+    }
+
     function syncLocalVoiceUi() {
-      localVoiceBtn.textContent = useLocalVoice ? "Локальные STT/Piper: Вкл" : "Локальные STT/Piper: Выкл";
+      const tr = t();
+      localVoiceBtn.textContent = useLocalVoice ? tr.voiceOn : tr.voiceOff;
       localVoiceBtn.classList.toggle("active-toggle", useLocalVoice);
       localVoiceBtn.classList.toggle("secondary", !useLocalVoice);
     }
 
     function syncAutoSpeakUi() {
-      autoSpeakBtn.textContent = autoSpeak ? "Автоозвучка: Вкл" : "Автоозвучка: Выкл";
+      const tr = t();
+      autoSpeakBtn.textContent = autoSpeak ? tr.autoSpeakOn : tr.autoSpeakOff;
       autoSpeakBtn.classList.toggle("active-toggle", autoSpeak);
       autoSpeakBtn.classList.toggle("secondary", !autoSpeak);
     }
@@ -404,7 +660,7 @@
         const img = document.createElement("img");
         img.className = "msg-img";
         img.src = imageDataUrl;
-        img.alt = "Прикреплённое изображение";
+        img.alt = t().imageAlt;
         div.appendChild(img);
       }
 
@@ -435,12 +691,14 @@
       stopStreamTracks();
       micBtn.classList.remove("recording");
       syncUiByMode();
-      if (updateStatusText) setStatus("постоянный голос остановлен");
+      if (updateStatusText) setStatus(t().statusContStopped);
     }
 
     function syncUiByMode() {
+      const tr = t();
       const mode = currentMode();
-      modeBtn.textContent = MODES[modeIndex].label;
+      const modeObj = MODES[modeIndex];
+      modeBtn.textContent = liveCfg.ui_lang === "en" ? modeObj.en : modeObj.ru;
 
       if (mode === "text") {
         micBtn.style.display = "none";
@@ -449,12 +707,12 @@
         micBtn.style.display = "";
         micBtn.disabled = isBusy;
         micBtn.classList.toggle("recording", isRecordingOnce);
-        micBtn.textContent = isRecordingOnce ? "Стоп и отправить" : "Запись (1 фраза)";
+        micBtn.textContent = isRecordingOnce ? tr.pushRecording : tr.pushIdle;
       } else if (mode === "continuous") {
         micBtn.style.display = "";
         micBtn.disabled = false;
         micBtn.classList.toggle("recording", isContinuousActive);
-        micBtn.textContent = isContinuousActive ? "Остановить поток" : "Старт потока";
+        micBtn.textContent = isContinuousActive ? tr.contRecording : tr.contIdle;
       }
 
       sendBtn.disabled = isBusy;
@@ -473,30 +731,33 @@
       stopStreamTracks();
       modeIndex = (modeIndex + 1) % MODES.length;
       syncUiByMode();
-      setStatus("выбран " + MODES[modeIndex].label.toLowerCase());
+      const label = liveCfg.ui_lang === "en" ? MODES[modeIndex].en : MODES[modeIndex].ru;
+      setStatus(t().statusModeSelected(label));
     }
 
     async function stopVoiceOutput() {
+      const tr = t();
       try {
         await fetch("/api/tts/stop", { method: "POST" });
-        setStatus("озвучка остановлена");
+        setStatus(tr.statusTtsStopped);
       } catch (e) {
-        setStatus("ошибка остановки озвучки: " + e);
+        setStatus(tr.statusTtsStopErr + e);
       }
     }
 
     async function speakText(textToSpeak, isAuto = false) {
+      const tr = t();
       const clean = (textToSpeak || "").trim();
       if (!clean) {
-        if (!isAuto) setStatus("нет ответа для озвучки");
+        if (!isAuto) setStatus(tr.statusTtsNoReply);
         return;
       }
       if (!useLocalVoice) {
-        setStatus("локальный Piper TTS выключен");
+        setStatus(tr.statusVoiceDisabled);
         return;
       }
       speakBtn.disabled = true;
-      setStatus(isAuto ? "автоозвучка (Piper TTS)..." : "озвучиваю (Piper TTS)...");
+      setStatus(isAuto ? tr.statusTtsAuto : tr.statusTtsManual);
       try {
         const res = await fetch("/api/tts", {
           method: "POST",
@@ -504,9 +765,9 @@
           body: JSON.stringify({ text: clean })
         });
         const data = await res.json().catch(() => ({}));
-        setStatus(!res.ok ? ("ошибка Piper TTS: " + (data.error || res.status)) : "готов");
+        setStatus(!res.ok ? (tr.statusTtsErr + (data.error || res.status)) : tr.statusReady);
       } catch (e) {
-        setStatus("ошибка запроса Piper TTS: " + e);
+        setStatus(tr.statusTtsReqErr + e);
       } finally {
         speakBtn.disabled = isBusy;
       }
@@ -514,6 +775,7 @@
 
     async function sendMessage(overrideText = null, forceSearch = false) {
       await refreshLiveConfig();
+      const tr = t();
       const rawInput = (overrideText !== null ? overrideText : input.value).trim();
       const isSlashSearch = /^\/search(?:\s|$)/i.test(rawInput);
       const willSearch = forceSearch || isSlashSearch;
@@ -526,14 +788,14 @@
       if (overrideText === null) input.value = "";
       if (imgB64ToSend) clearAttachedImage();
 
-      const shownUserText = rawInput || (imgB64ToSend ? "Опиши и проанализируй это изображение." : "Поиск в сети по прошлому запросу");
-      addMsg("user", "Вы", shownUserText, imgPreviewToShow);
-      const aiBodyEl = addMsg("ai", "ИИ", "");
+      const shownUserText = rawInput || (imgB64ToSend ? tr.defaultImagePrompt : tr.defaultSearchFallback);
+      addMsg("user", tr.userAuthor, shownUserText, imgPreviewToShow);
+      const aiBodyEl = addMsg("ai", tr.aiAuthor, "");
       lastReply = "";
 
       isBusy = true;
       syncUiByMode();
-      setStatus(willSearch ? "ищу в сети и формирую ответ..." : "генерирует ответ...");
+      setStatus(willSearch ? tr.statusSearching : tr.statusGenerating);
 
       let streamSucceeded = false;
 
@@ -552,8 +814,8 @@
         const contentType = res.headers.get("Content-Type") || "";
         if (!res.ok || contentType.includes("application/json")) {
           const errData = await res.json().catch(() => ({}));
-          aiBodyEl.textContent = "Ошибка: " + (errData.error || ("HTTP " + res.status));
-          setStatus("ошибка");
+          aiBodyEl.textContent = (liveCfg.ui_lang === "en" ? "Error: " : "Ошибка: ") + (errData.error || ("HTTP " + res.status));
+          setStatus(tr.statusError);
           return;
         }
 
@@ -570,10 +832,10 @@
 
         lastReply = aiBodyEl.textContent.trim();
         streamSucceeded = Boolean(lastReply);
-        setStatus("готов");
+        setStatus(tr.statusReady);
       } catch (e) {
-        aiBodyEl.textContent = "Ошибка связи с локальным сервером: " + e;
-        setStatus("ошибка");
+        aiBodyEl.textContent = tr.statusConnError + e;
+        setStatus(tr.statusError);
       } finally {
         isBusy = false;
         syncUiByMode();
@@ -588,11 +850,12 @@
     }
 
     async function sendAudioToStt(blob, mimeType, autoSend = true) {
+      const tr = t();
       if (!useLocalVoice) {
-        setStatus("локальный STT выключен");
+        setStatus(tr.statusVoiceDisabled);
         return;
       }
-      setStatus("распознаю речь...");
+      setStatus(tr.statusSttListening);
       try {
         const res = await fetch("/api/stt", {
           method: "POST",
@@ -601,28 +864,29 @@
         });
         const data = await res.json();
         if (!res.ok) {
-          setStatus("ошибка STT: " + (data.error || res.status));
+          setStatus(tr.statusSttErr + (data.error || res.status));
           return;
         }
         const recognized = (data.text || "").trim();
         if (!recognized) {
-          setStatus("речь не распознана");
+          setStatus(tr.statusSttNoSpeech);
           return;
         }
         if (autoSend && !isBusy) {
           await sendMessage(recognized, false);
         } else {
           input.value = recognized;
-          setStatus("речь распознана");
+          setStatus(tr.statusSttRecognized);
         }
       } catch (e) {
-        setStatus("ошибка отправки аудио: " + e);
+        setStatus(tr.statusAudioSendErr + e);
       }
     }
 
     async function handlePushToTalk() {
+      const tr = t();
       if (!useLocalVoice) {
-        setStatus("включите «Локальные STT/Piper: Вкл»");
+        setStatus(tr.statusEnableLocalVoice);
         return;
       }
       if (isRecordingOnce && mediaRecorder && mediaRecorder.state !== "inactive") {
@@ -647,16 +911,17 @@
         mediaRecorder.start();
         isRecordingOnce = true;
         syncUiByMode();
-        setStatus("запись 1 фразы... нажмите «Стоп и отправить»");
+        setStatus(tr.statusPushPrompt);
       } catch (e) {
         stopStreamTracks();
         isRecordingOnce = false;
         syncUiByMode();
-        setStatus("нет доступа к микрофону: " + e);
+        setStatus(tr.statusMicDenied + e);
       }
     }
 
     async function recordContinuousChunk() {
+      const tr = t();
       if (!isContinuousActive || !useLocalVoice) return;
       await refreshLiveConfig();
       if (!isContinuousActive) return;
@@ -693,7 +958,7 @@
         };
 
         mediaRecorder.start();
-        setStatus(`постоянный голос: слушаю (${chunkMs} мс)...`);
+        setStatus(tr.statusContListening(chunkMs));
 
         loopTimer = setTimeout(() => {
           if (mediaRecorder && mediaRecorder.state === "recording") {
@@ -702,13 +967,14 @@
         }, chunkMs);
       } catch (e) {
         stopContinuousVoice(false);
-        setStatus("нет доступа к микрофону: " + e);
+        setStatus(tr.statusMicDenied + e);
       }
     }
 
     function toggleContinuousVoice() {
+      const tr = t();
       if (!useLocalVoice) {
-        setStatus("включите «Локальные STT/Piper: Вкл»");
+        setStatus(tr.statusEnableLocalVoice);
         return;
       }
       if (isContinuousActive) {
@@ -724,6 +990,16 @@
       if (currentMode() === "push") handlePushToTalk();
       else if (currentMode() === "continuous") toggleContinuousVoice();
     }
+
+    quickPresetSelect.addEventListener("change", async () => {
+      await patchServerSettings({ prompt_preset: quickPresetSelect.value });
+      setStatus(t().statusPresetChanged);
+    });
+
+    quickLangSelect.addEventListener("change", async () => {
+      await patchServerSettings({ ui_lang: quickLangSelect.value });
+      setStatus(t().statusLangChanged);
+    });
 
     attachBtn.addEventListener("click", () => fileInput.click());
     fileInput.addEventListener("change", () => {
@@ -764,13 +1040,13 @@
       useLocalVoice = !useLocalVoice;
       if (!useLocalVoice && isContinuousActive) stopContinuousVoice(false);
       syncLocalVoiceUi();
-      setStatus(useLocalVoice ? "включены локальные STT и Piper TTS" : "локальные STT и Piper TTS выключены");
+      setStatus(useLocalVoice ? t().statusLocalVoiceOn : t().statusLocalVoiceOff);
     });
 
     autoSpeakBtn.addEventListener("click", () => {
       autoSpeak = !autoSpeak;
       syncAutoSpeakUi();
-      setStatus(autoSpeak ? "автоозвучка включена" : "автоозвучка выключена");
+      setStatus(autoSpeak ? t().statusAutoSpeakOn : t().statusAutoSpeakOff);
     });
 
     modeBtn.addEventListener("click", cycleMode);
@@ -794,20 +1070,18 @@
       await fetch("/api/clear", { method: "POST" });
       chat.innerHTML = "";
       lastReply = "";
-      setStatus("окно чата очищено (долгосрочная память сохранена)");
+      setStatus(t().statusChatCleared);
     });
 
     copyBtn.addEventListener("click", async () => {
       if (!lastReply) return;
       await navigator.clipboard.writeText(lastReply);
-      setStatus("ответ скопирован в буфер");
+      setStatus(t().statusCopied);
     });
 
     window.addEventListener("focus", refreshLiveConfig);
+    applyLanguageToUi();
     refreshLiveConfig();
-    syncLocalVoiceUi();
-    syncAutoSpeakUi();
-    syncUiByMode();
     input.focus();
   </script>
 </body>
